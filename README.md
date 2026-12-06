@@ -91,14 +91,13 @@
 
 ## Deployment on Vercel
 
-This repository includes [vercel.json](vercel.json) and the serverless Express entrypoint [api/index.js](api/index.js) so you can deploy both the Vite React frontend (`client/dist`) and the Express API together on Vercel:
+This repository includes [vercel.json](vercel.json) configured as a multi-service project (`app` running Express from `server.js` and `client` running Vite from `client/`):
 
 1. Push the repository to GitHub.
 2. Go to the **Vercel Dashboard** → **Add New Project** → import your GitHub repository.
-3. Keep the root directory as `./` (Vercel reads [vercel.json](vercel.json): Build Command `npm run build`, Output Directory `client/dist`).
-4. Add Environment Variables in Vercel **Project Settings → Environment Variables**:
+3. Add Environment Variables in Vercel **Project Settings → Environment Variables**:
    - `MONGODB_URI` — your MongoDB Atlas connection string (ensure Atlas Network Access allows `0.0.0.0/0`)
    - `JWT_SECRET` — a strong random secret string
    - `NODE_ENV` — `production`
    - `JWT_EXPIRES_IN` — `7d` (optional)
-5. Click **Deploy**. Vercel serves the React app from `client/dist` and routes `/api/*` and `/health` to `api/index.js`.
+4. Click **Deploy**. Vercel routes `/api/*` and `/health` to the Express `app` service and all frontend routes to the Vite `client` service.

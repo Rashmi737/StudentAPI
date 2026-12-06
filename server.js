@@ -18,7 +18,7 @@ const app = express();
 const PORT = process.env.PORT || 3001;
 const NODE_ENV = process.env.NODE_ENV || 'development';
 
-// Trust reverse proxy (Render, etc.) for accurate rate-limit client IPs
+// Trust reverse proxy (Vercel, Render, etc.) for accurate rate-limit client IPs
 app.set('trust proxy', 1);
 
 // Security headers (B6)
@@ -67,6 +67,85 @@ const authStrictLimiter = rateLimit({
   },
 });
 
+// Serverless-safe cached Mongoose connection + one-time cold-start seeding
+let cached = global.__mongooseConnCache;
+if (!cached) {
+  cached = global.__mongooseConnCache = {
+    conn: null,
+    promise: null,
+    memoryServer: null,
+  };
+}
+
+let seededOnColdStart = false;
+
+async function ensureSeeded() {
+  if (seededOnColdStart) return;
+  const userCount = await User.countDocuments();
+  if (userCount === 0) {
+    const seedResult = await seedDatabase();
+    console.log(
+      `Auto-seeded database: ${seedResult.usersCreated} users, ${seedResult.studentsCreated} students.`
+    );
+  }
+  seededOnColdStart = true;
+}
+
+async function connectDatabase() {
+  if (mongoose.connection.readyState === 1) {
+    await ensureSeeded();
+    return mongoose.connection;
+  }
+
+  if (!cached.promise) {
+    cached.promise = (async () => {
+      let mongoUri = process.env.MONGODB_URI;
+
+      if (!mongoUri) {
+        if (NODE_ENV !== 'development') {
+          throw new Error(
+            'Database configuration error: MONGODB_URI environment variable is missing in production.'
+          );
+        }
+        const { MongoMemoryServer } = require('mongodb-memory-server');
+        cached.memoryServer = await MongoMemoryServer.create();
+        mongoUri = cached.memoryServer.getUri();
+        console.log('Development mode: using in-memory MongoDB instance.');
+      }
+
+      if (!process.env.JWT_SECRET && NODE_ENV === 'development') {
+        process.env.JWT_SECRET = 'dev_fallback_jwt_secret_change_in_prod';
+      }
+
+      await mongoose.connect(mongoUri);
+      await ensureSeeded();
+      return mongoose.connection;
+    })().catch((err) => {
+      cached.promise = null;
+      throw err;
+    });
+  }
+
+  cached.conn = await cached.promise;
+  return cached.conn;
+}
+
+async function ensureDatabaseMiddleware(_req, res, next) {
+  try {
+    await connectDatabase();
+    return next();
+  } catch (err) {
+    console.error('Database connection error:', err.message);
+    return res.status(500).json({
+      success: false,
+      message: err.message || 'Database connection failed.',
+    });
+  }
+}
+
+app.use('/health', ensureDatabaseMiddleware);
+app.use('/api', ensureDatabaseMiddleware);
+
 app.use('/api', apiLimiter);
 app.use('/api/auth/login', authStrictLimiter);
 app.use('/api/auth/register', authStrictLimiter);
@@ -88,8 +167,8 @@ app.use('/api/*', (req, res) => {
   });
 });
 
-// Serve React frontend in production (B1)
-if (NODE_ENV === 'production') {
+// Serve React frontend in non-Vercel production (B1)
+if (NODE_ENV === 'production' && !process.env.VERCEL) {
   const clientDistPath = path.join(__dirname, 'client', 'dist');
   if (fs.existsSync(clientDistPath)) {
     app.use(express.static(clientDistPath));
@@ -143,40 +222,6 @@ app.use((err, _req, res, _next) => {
   });
 });
 
-let memoryServer = null;
-
-async function connectDatabase() {
-  let mongoUri = process.env.MONGODB_URI;
-
-  if (!mongoUri) {
-    if (NODE_ENV !== 'development') {
-      throw new Error(
-        'MONGODB_URI environment variable is required in production.'
-      );
-    }
-    const { MongoMemoryServer } = require('mongodb-memory-server');
-    memoryServer = await MongoMemoryServer.create();
-    mongoUri = memoryServer.getUri();
-    console.log('Development mode: using in-memory MongoDB instance.');
-  }
-
-  await mongoose.connect(mongoUri);
-
-  // Ensure JWT_SECRET exists in dev if omitted
-  if (!process.env.JWT_SECRET && NODE_ENV === 'development') {
-    process.env.JWT_SECRET = 'dev_fallback_jwt_secret_change_in_prod';
-  }
-
-  // Auto-seed on startup when users collection is empty
-  const userCount = await User.countDocuments();
-  if (userCount === 0) {
-    const seedResult = await seedDatabase();
-    console.log(
-      `Auto-seeded database: ${seedResult.usersCreated} users, ${seedResult.studentsCreated} students.`
-    );
-  }
-}
-
 async function startServer() {
   try {
     await connectDatabase();
@@ -187,8 +232,8 @@ async function startServer() {
     const shutdown = async () => {
       server.close(async () => {
         await mongoose.disconnect();
-        if (memoryServer) {
-          await memoryServer.stop();
+        if (cached.memoryServer) {
+          await cached.memoryServer.stop();
         }
         process.exit(0);
       });
@@ -206,4 +251,4 @@ if (require.main === module) {
   startServer();
 }
 
-module.exports = { app, connectDatabase };
+module.exports = app;
