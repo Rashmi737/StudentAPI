@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { Badge, Button, Modal } from './UI';
 
 export default function StudentModal({ isOpen, mode, student, onClose, onSave }) {
   const [name, setName] = useState('');
@@ -21,9 +23,9 @@ export default function StudentModal({ isOpen, mode, student, onClose, onSave })
       setIsActive(student.isActive !== undefined ? student.isActive : true);
       setMarks(
         Array.isArray(student.marks)
-          ? student.marks.map((m) => ({
-              subject: m.subject || '',
-              score: String(m.score ?? ''),
+          ? student.marks.map((mark) => ({
+              subject: mark.subject || '',
+              score: String(mark.score ?? ''),
             }))
           : []
       );
@@ -37,39 +39,36 @@ export default function StudentModal({ isOpen, mode, student, onClose, onSave })
     }
   }, [isOpen, mode, student]);
 
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape' && !submitting) onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose, submitting]);
+
   if (!isOpen) return null;
 
-  const handleAddMarkRow = () => {
-    setMarks((prev) => [...prev, { subject: '', score: '' }]);
-  };
-
-  const handleRemoveMarkRow = (idx) => {
-    setMarks((prev) => prev.filter((_, i) => i !== idx));
-  };
-
-  const handleMarkChange = (idx, field, value) => {
-    setMarks((prev) =>
-      prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row))
-    );
+  const handleAddMarkRow = () => setMarks((current) => [...current, { subject: '', score: '' }]);
+  const handleRemoveMarkRow = (index) => setMarks((current) => current.filter((_, rowIndex) => rowIndex !== index));
+  const handleMarkChange = (index, field, value) => {
+    setMarks((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, [field]: value } : row));
   };
 
   const validMarksPreview = marks
-    .filter((m) => m.subject.trim() && m.score !== '' && !Number.isNaN(Number(m.score)))
-    .map((m) => Number(m.score));
-  const avgPreview =
-    validMarksPreview.length > 0
-      ? (
-          validMarksPreview.reduce((sum, val) => sum + val, 0) /
-          validMarksPreview.length
-        ).toFixed(1)
-      : '0.0';
+    .filter((mark) => mark.subject.trim() && mark.score !== '' && !Number.isNaN(Number(mark.score)))
+    .map((mark) => Number(mark.score));
+  const avgPreview = validMarksPreview.length
+    ? (validMarksPreview.reduce((sum, score) => sum + score, 0) / validMarksPreview.length).toFixed(1)
+    : '0.0';
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
     setError('');
 
-    if (!name.trim()) {
-      setError('Student name is required.');
+    if (name.trim().length < 2) {
+      setError('Student name must be at least 2 characters.');
       return;
     }
 
@@ -87,10 +86,7 @@ export default function StudentModal({ isOpen, mode, student, onClose, onSave })
         setError(`Score for ${row.subject.trim()} must be between 0 and 100.`);
         return;
       }
-      cleanedMarks.push({
-        subject: row.subject.trim(),
-        score: numScore,
-      });
+      cleanedMarks.push({ subject: row.subject.trim(), score: numScore });
     }
 
     const payload = {
@@ -114,177 +110,61 @@ export default function StudentModal({ isOpen, mode, student, onClose, onSave })
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
-      <div className="modal-card">
-        <div className="modal-header">
-          <h2 style={{ margin: 0 }}>
-            {mode === 'edit' ? 'Edit Student Record' : 'Add New Student'}
-          </h2>
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={onClose}
-            disabled={submitting}
-          >
-            Close
-          </button>
+    <Modal
+      title={mode === 'edit' ? 'Edit student record' : 'Add a student'}
+      description="Keep student details and academic progress up to date."
+      onClose={() => !submitting && onClose()}
+      labelledBy="student-modal-title"
+    >
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      <form onSubmit={handleSubmit}>
+        <div className="form-group">
+          <label className="form-label" htmlFor="modal-name">Full name <span aria-hidden="true">*</span></label>
+          <input id="modal-name" className="form-input" value={name} onChange={(event) => setName(event.target.value)} placeholder="Enter student full name" required minLength={2} maxLength={100} autoComplete="name" />
+        </div>
+        <div className="form-section-title">Contact & enrollment</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+          <div className="form-group">
+            <label className="form-label" htmlFor="modal-roll">Roll number</label>
+            <input id="modal-roll" className="form-input mono" value={rollNumber} onChange={(event) => setRollNumber(event.target.value)} placeholder="e.g. STU2025031" />
+          </div>
+          <div className="form-group">
+            <label className="form-label" htmlFor="modal-email">Email address</label>
+            <input id="modal-email" type="email" className="form-input" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="student@example.edu" autoComplete="email" />
+          </div>
+        </div>
+        <div className="form-group">
+          <label className="form-label" htmlFor="modal-message">Notes <span className="form-hint">(optional)</span></label>
+          <textarea id="modal-message" className="form-textarea" value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Add an academic note" maxLength={1000} />
         </div>
 
-        {error && <div className="alert alert-error">{error}</div>}
-
-        <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label className="form-label" htmlFor="modal-name">
-              Full Name *
-            </label>
-            <input
-              id="modal-name"
-              className="form-input"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Enter student full name"
-              required
-            />
-          </div>
-
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-              gap: '12px',
-            }}
-          >
-            <div className="form-group">
-              <label className="form-label" htmlFor="modal-roll">
-                Roll Number
-              </label>
-              <input
-                id="modal-roll"
-                className="form-input mono"
-                value={rollNumber}
-                onChange={(e) => setRollNumber(e.target.value)}
-                placeholder="e.g. STU2025031"
-              />
+        <div className="form-section-title">
+          <span>Academic marks <Badge tone="teal">Average {avgPreview}%</Badge></span>
+          <Button type="button" variant="outline" size="sm" onClick={handleAddMarkRow}><Plus size={15} /> Add subject</Button>
+        </div>
+        <div className="marks-editor-list">
+          {marks.length === 0 && <p className="form-hint">No subjects added yet. Add a subject to record marks.</p>}
+          {marks.map((row, index) => (
+            <div className="mark-row" key={index}>
+              <input className="form-input" aria-label={`Subject name ${index + 1}`} placeholder="Subject (e.g. DBMS)" value={row.subject} onChange={(event) => handleMarkChange(index, 'subject', event.target.value)} />
+              <input className="form-input mono" aria-label={`Score for subject ${index + 1}`} type="number" min="0" max="100" step="0.5" placeholder="0–100" value={row.score} onChange={(event) => handleMarkChange(index, 'score', event.target.value)} />
+              <button type="button" className="icon-button danger" onClick={() => handleRemoveMarkRow(index)} aria-label={`Remove subject ${index + 1}`} title="Remove subject"><Trash2 size={15} /></button>
             </div>
+          ))}
+        </div>
 
-            <div className="form-group">
-              <label className="form-label" htmlFor="modal-email">
-                Email
-              </label>
-              <input
-                id="modal-email"
-                type="email"
-                className="form-input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="student@example.edu"
-              />
-            </div>
-          </div>
+        <label className="enrollment-toggle">
+          <input type="checkbox" checked={isActive} onChange={(event) => setIsActive(event.target.checked)} />
+          <span>Active student enrollment</span>
+        </label>
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="modal-message">
-              Notes (Optional)
-            </label>
-            <input
-              id="modal-message"
-              className="form-input"
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              placeholder="Optional academic note"
-            />
-          </div>
-
-          <div className="form-group">
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: '6px',
-              }}
-            >
-              <span className="form-label">
-                Inline Marks Editor (Avg: <strong style={{ color: '#5eead4' }}>{avgPreview}</strong>)
-              </span>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={handleAddMarkRow}
-              >
-                + Add Subject
-              </button>
-            </div>
-
-            <div className="marks-editor-list">
-              {marks.length === 0 && (
-                <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                  No subjects added yet. Click &ldquo;+ Add Subject&rdquo; to enter marks.
-                </p>
-              )}
-              {marks.map((row, idx) => (
-                <div className="mark-row" key={idx}>
-                  <input
-                    className="form-input"
-                    placeholder="Subject (e.g. DBMS)"
-                    value={row.subject}
-                    onChange={(e) => handleMarkChange(idx, 'subject', e.target.value)}
-                  />
-                  <input
-                    className="form-input mono"
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.5"
-                    placeholder="0-100"
-                    value={row.score}
-                    onChange={(e) => handleMarkChange(idx, 'score', e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-sm"
-                    onClick={() => handleRemoveMarkRow(idx)}
-                    title="Remove subject"
-                  >
-                    ✕
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="form-group" style={{ flexDirection: 'row', alignItems: 'center', gap: '10px' }}>
-            <input
-              id="modal-active"
-              type="checkbox"
-              checked={isActive}
-              onChange={(e) => setIsActive(e.target.checked)}
-              style={{ width: '18px', height: '18px', accentColor: 'var(--teal)' }}
-            />
-            <label htmlFor="modal-active" className="form-label" style={{ margin: 0, cursor: 'pointer' }}>
-              Active Student Enrollment
-            </label>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={onClose}
-              disabled={submitting}
-            >
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting
-                ? 'Saving...'
-                : mode === 'edit'
-                  ? 'Save Changes (PUT)'
-                  : 'Create Student'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div className="modal-actions">
+          <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>Cancel</Button>
+          <Button type="submit" disabled={submitting}>
+            {submitting ? <><span className="spinner" /> Saving…</> : mode === 'edit' ? 'Save changes' : 'Create student'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }

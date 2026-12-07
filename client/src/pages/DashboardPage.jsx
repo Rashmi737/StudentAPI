@@ -1,54 +1,70 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  clearAuthSession,
-  createStudent,
-  deleteStudent,
-  getAllStudents,
-  getStoredUser,
-  getToken,
-  patchStudent,
-  updateStudent,
+  Activity, ChevronLeft, ChevronRight, GraduationCap, LayoutDashboard,
+  LogOut, Menu, Plus, Power, Search, ShieldCheck, SlidersHorizontal,
+  SquarePen, Trash2, Users,
+} from 'lucide-react';
+import {
+  clearAuthSession, createStudent, deleteStudent, getAllStudents,
+  getStoredUser, getToken, patchStudent, updateStudent,
 } from '../api/studentService';
 import StudentModal from '../components/StudentModal';
+import { Badge, Button, Modal, ThemeToggle, Toast } from '../components/UI';
+
+function initials(name = '') {
+  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase() || 'ST';
+}
+
+function StudentSkeleton() {
+  return (
+    <div aria-label="Loading student records" aria-busy="true">
+      {Array.from({ length: 6 }, (_, index) => (
+        <div className="skeleton-row" key={index}>
+          <div className="skeleton skeleton-avatar" />
+          <div className="skeleton-lines">
+            <div className="skeleton skeleton-line" style={{ width: '76%' }} />
+            <div className="skeleton skeleton-line" style={{ width: '58%' }} />
+          </div>
+          <div className="skeleton skeleton-line" style={{ width: '13%', marginLeft: 'auto' }} />
+          <div className="skeleton skeleton-line" style={{ width: '10%' }} />
+          <div className="skeleton skeleton-line" style={{ width: '12%' }} />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function DashboardPage() {
   const navigate = useNavigate();
   const [user, setUser] = useState(() => getStoredUser());
-
   const [students, setStudents] = useState([]);
+  const [summaryStudents, setSummaryStudents] = useState(null);
+  const [summaryRefresh, setSummaryRefresh] = useState(0);
+  const [metricsError, setMetricsError] = useState('');
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
-
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [sort, setSort] = useState('-enrolledAt');
-
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [toast, setToast] = useState(null); // { type: 'success' | 'error', text: string }
-
-  const [modalState, setModalState] = useState({
-    isOpen: false,
-    mode: 'add',
-    student: null,
-  });
+  const [toast, setToast] = useState(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [modalState, setModalState] = useState({ isOpen: false, mode: 'add', student: null });
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const showToast = useCallback((type, text) => {
-    setToast({ type, text });
-  }, []);
+  const showToast = useCallback((type, text) => setToast({ type, text }), []);
 
   useEffect(() => {
-    if (!toast) return;
+    if (!toast) return undefined;
     const timer = setTimeout(() => setToast(null), 4000);
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // Guard if token was removed
   useEffect(() => {
     if (!getToken()) {
       navigate('/login', { replace: true });
@@ -57,7 +73,6 @@ export default function DashboardPage() {
     }
   }, [navigate]);
 
-  // Debounce search query
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchInput);
@@ -71,12 +86,7 @@ export default function DashboardPage() {
     setLoading(true);
     setError('');
     try {
-      const res = await getAllStudents({
-        page,
-        limit,
-        search: debouncedSearch,
-        sort,
-      });
+      const res = await getAllStudents({ page, limit, search: debouncedSearch, sort });
       setStudents(res.data || []);
       setTotal(res.total ?? 0);
       setTotalPages(Math.max(1, res.totalPages ?? 1));
@@ -91,16 +101,33 @@ export default function DashboardPage() {
     fetchStudents();
   }, [fetchStudents]);
 
-  const activeOnPage = useMemo(
-    () => students.filter((s) => s.isActive).length,
-    [students]
-  );
+  useEffect(() => {
+    let active = true;
+    if (!getToken()) return undefined;
+    getAllStudents({ page: 1, limit: 100, search: debouncedSearch, sort })
+      .then((res) => {
+        if (active) {
+          setSummaryStudents(res.data || []);
+          setMetricsError('');
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setSummaryStudents(null);
+          setMetricsError(err.message || 'Could not load student summaries.');
+        }
+      });
+    return () => { active = false; };
+  }, [debouncedSearch, sort, total, summaryRefresh]);
 
-  const avgMarksPage = useMemo(() => {
-    if (students.length === 0) return '0.0';
-    const sum = students.reduce((acc, s) => acc + (Number(s.avgMarks) || 0), 0);
-    return (sum / students.length).toFixed(1);
-  }, [students]);
+  const metrics = summaryStudents || students;
+  const activeCount = useMemo(() => metrics.filter((student) => student.isActive).length, [metrics]);
+  const inactiveCount = metrics.length - activeCount;
+  const averageMarks = useMemo(() => (
+    metrics.length
+      ? (metrics.reduce((sum, student) => sum + (Number(student.avgMarks) || 0), 0) / metrics.length).toFixed(1)
+      : '0.0'
+  ), [metrics]);
 
   const handleLogout = () => {
     clearAuthSession();
@@ -117,19 +144,17 @@ export default function DashboardPage() {
       setPage(1);
     }
     await fetchStudents();
+    setSummaryStudents(null);
+    setSummaryRefresh((current) => current + 1);
   };
 
   const handleToggleActive = async (student) => {
     try {
       const nextStatus = !student.isActive;
       await patchStudent(student._id, { isActive: nextStatus });
-      setStudents((prev) =>
-        prev.map((s) => (s._id === student._id ? { ...s, isActive: nextStatus } : s))
-      );
-      showToast(
-        'success',
-        `${student.name} marked as ${nextStatus ? 'Active' : 'Inactive'}.`
-      );
+      setStudents((current) => current.map((item) => item._id === student._id ? { ...item, isActive: nextStatus } : item));
+      setSummaryStudents((current) => current?.map((item) => item._id === student._id ? { ...item, isActive: nextStatus } : item) || null);
+      showToast('success', `${student.name} marked as ${nextStatus ? 'Active' : 'Inactive'}.`);
     } catch (err) {
       showToast('error', err.message || 'Failed to update status.');
     }
@@ -142,13 +167,14 @@ export default function DashboardPage() {
       await deleteStudent(confirmDelete._id);
       showToast('success', `Deleted ${confirmDelete.name}.`);
       setConfirmDelete(null);
+      setSummaryStudents(null);
+      setSummaryRefresh((current) => current + 1);
       if (students.length === 1 && page > 1) {
-        setPage((p) => p - 1);
+        setPage((current) => current - 1);
       } else {
         await fetchStudents();
       }
     } catch (err) {
-      // Nicely display 403 Forbidden or any server error
       showToast('error', err.message || 'Could not delete student.');
       setConfirmDelete(null);
     } finally {
@@ -157,329 +183,268 @@ export default function DashboardPage() {
   };
 
   const isAdmin = user?.role === 'admin';
-  const pageNumbers = useMemo(() => {
-    const pages = [];
-    for (let i = 1; i <= totalPages; i++) {
-      pages.push(i);
-    }
-    return pages;
-  }, [totalPages]);
+  const pageNumbers = useMemo(
+    () => Array.from({ length: totalPages }, (_, index) => index + 1),
+    [totalPages]
+  );
+  const closeModal = () => setModalState({ isOpen: false, mode: 'add', student: null });
 
   return (
-    <>
-      <header className="navbar">
-        <div className="container navbar-inner">
-          <Link to="/" className="brand">
-            <span className="brand-mark">SM</span>
-            <span>
-              Student Management System
-              <span className="brand-sub">Admin &amp; Staff Dashboard</span>
-            </span>
+    <div className="dashboard">
+      {mobileNavOpen && <button className="sidebar-scrim" type="button" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
+      <aside className={`sidebar${mobileNavOpen ? ' open' : ''}`} aria-label="Dashboard navigation">
+        <div className="sidebar-brand">
+          <Link to="/" className="brand" onClick={() => setMobileNavOpen(false)}>
+            <span className="brand-mark" aria-hidden="true"><GraduationCap size={21} /></span>
+            <span className="brand-copy">Student Manager<span className="brand-sub">Management workspace</span></span>
           </Link>
-
-          <div className="nav-actions">
-            {user && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{user.name}</span>
-                <span className={`badge ${isAdmin ? 'badge-orange' : 'badge-teal'}`}>
-                  {user.role}
-                </span>
-              </div>
-            )}
-            <Link to="/" className="btn btn-outline btn-sm">
-              Home
-            </Link>
-            <button type="button" className="btn btn-outline btn-sm" onClick={handleLogout}>
-              Logout
-            </button>
-          </div>
         </div>
-      </header>
+        <div className="sidebar-nav-label">Workspace</div>
+        <nav>
+          <a className="sidebar-link active" href="#overview" onClick={() => setMobileNavOpen(false)} aria-current="page">
+            <LayoutDashboard size={17} /> Overview
+          </a>
+          <a className="sidebar-link" href="#student-records" onClick={() => setMobileNavOpen(false)}>
+            <Users size={17} /> Student records
+          </a>
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="sidebar-user">
+            <span className="sidebar-avatar">{initials(user?.name)}</span>
+            <span className="sidebar-user-info">
+              <span className="sidebar-user-name">{user?.name || 'Account'}</span>
+              <span className="sidebar-user-role">{user?.role || 'User'} account</span>
+            </span>
+          </div>
+          <Button variant="ghost" className="sidebar-logout" onClick={handleLogout}>
+            <LogOut size={17} /> Sign out
+          </Button>
+        </div>
+      </aside>
 
-      <main className="dashboard-shell">
-        <div className="container">
-          <section className="stats-grid">
-            <div className="stat-card">
-              <div className="stat-label">Total Students</div>
-              <div className="stat-value">{total}</div>
-              <div className="stat-sub">Matching current filter</div>
+      <main className="dashboard-main" id="overview">
+        <header className="dashboard-topbar">
+          <button type="button" className="icon-button mobile-menu-button" onClick={() => setMobileNavOpen(true)} aria-label="Open navigation">
+            <Menu size={19} />
+          </button>
+          <div className="topbar-welcome">
+            <h1 className="topbar-title">Student overview</h1>
+            <p className="topbar-subtitle">A clear view of your academic community</p>
+          </div>
+          <div className="topbar-actions">
+            <div className="user-chip">
+              <span className="user-chip-name">{user?.name || 'Account'}</span>
+              <Badge tone={isAdmin ? 'orange' : 'teal'}>{user?.role || 'User'}</Badge>
             </div>
-            <div className="stat-card">
-              <div className="stat-label">Active (Current Page)</div>
-              <div className="stat-value" style={{ color: 'var(--teal)' }}>
-                {activeOnPage}{' '}
-                <span style={{ fontSize: '1rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
-                  / {students.length}
-                </span>
-              </div>
-              <div className="stat-sub">Toggle status inline with PATCH</div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-label">Avg Marks (Current Page)</div>
-              <div className="stat-value" style={{ color: 'var(--orange)' }}>
-                {avgMarksPage}%
-              </div>
-              <div className="stat-sub">Computed via MongoDB aggregation</div>
-            </div>
-          </section>
-
-          <section className="toolbar">
-            <div className="toolbar-filters">
-              <input
-                type="search"
-                className="form-input search-box"
-                placeholder="Search students by name..."
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                aria-label="Search students by name"
-              />
-
-              <select
-                className="form-select sort-select"
-                value={sort}
-                onChange={(e) => {
-                  setSort(e.target.value);
-                  setPage(1);
-                }}
-                aria-label="Sort students"
-              >
-                <option value="-enrolledAt">Newest Enrolled</option>
-                <option value="name">Name (A → Z)</option>
-                <option value="-name">Name (Z → A)</option>
-                <option value="-marks">Marks (High → Low)</option>
-                <option value="marks">Marks (Low → High)</option>
-              </select>
-            </div>
-
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() =>
-                setModalState({ isOpen: true, mode: 'add', student: null })
-              }
-            >
-              + Add Student
+            <ThemeToggle />
+            <button type="button" className="icon-button desktop-logout" onClick={handleLogout} aria-label="Sign out" title="Sign out">
+              <LogOut size={17} />
             </button>
+          </div>
+        </header>
+
+        <div className="dashboard-content">
+          <section className="page-heading-row" aria-label="Dashboard heading">
+            <div>
+              <h2 className="page-title">Dashboard</h2>
+              <p className="page-description">Manage student profiles, enrollment, and academic progress.</p>
+            </div>
+            <Button onClick={() => setModalState({ isOpen: true, mode: 'add', student: null })}>
+              <Plus size={17} /> Add student
+            </Button>
           </section>
 
-          {error && <div className="alert alert-error">{error}</div>}
+          <section className="stats-grid" aria-label="Student statistics">
+            <article className="stat-card">
+              <div className="stat-top"><span className="stat-label">Total students</span><span className="stat-icon"><Users size={18} /></span></div>
+              <div className="stat-value">{total}</div>
+              <div className="stat-sub">{debouncedSearch ? 'Matching your search' : 'Across all student records'}</div>
+            </article>
+            <article className="stat-card">
+              <div className="stat-top"><span className="stat-label">Active students</span><span className="stat-icon"><UserRoundCheckIcon /></span></div>
+              <div className="stat-value">{activeCount}</div>
+              <div className="stat-sub">{summaryStudents ? 'Currently enrolled' : 'On this page'}</div>
+            </article>
+            <article className="stat-card">
+              <div className="stat-top"><span className="stat-label">Inactive students</span><span className="stat-icon"><Power size={18} /></span></div>
+              <div className="stat-value">{inactiveCount}</div>
+              <div className="stat-sub">{summaryStudents ? 'Not currently active' : 'On this page'}</div>
+            </article>
+            <article className="stat-card">
+              <div className="stat-top"><span className="stat-label">Average marks</span><span className="stat-icon"><Activity size={18} /></span></div>
+              <div className="stat-value">{averageMarks}<span style={{ fontSize: '.9rem', letterSpacing: 0 }}>%</span></div>
+              <div className="stat-sub">{summaryStudents ? 'Average across matching students' : 'Current page average'}</div>
+            </article>
+          </section>
+          {metricsError && <div className="alert alert-error" role="status">{metricsError}</div>}
 
-          <div className="table-wrap">
-            {loading ? (
-              <div className="empty-state">Loading student records...</div>
-            ) : students.length === 0 ? (
-              <div className="empty-state">
-                <p style={{ margin: '0 0 12px', fontSize: '1rem', color: 'var(--text-primary)' }}>
-                  No students found.
-                </p>
-                <p style={{ margin: 0, fontSize: '0.88rem' }}>
-                  {debouncedSearch
-                    ? 'Try clearing or changing your search query.'
-                    : 'Click "+ Add Student" to create a new record.'}
-                </p>
+          <section className="card table-card" id="student-records" aria-labelledby="student-table-title">
+            <div className="table-card-header">
+              <div>
+                <h2 className="table-heading" id="student-table-title">Student records</h2>
+                <p className="table-heading-sub">{total} {total === 1 ? 'student' : 'students'} in this view</p>
               </div>
-            ) : (
-              <table className="students-table">
-                <thead>
-                  <tr>
-                    <th>Student</th>
-                    <th>Roll Number</th>
-                    <th>Subject Marks</th>
-                    <th>Average</th>
-                    <th>Status</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {students.map((student) => (
-                    <tr key={student._id}>
-                      <td>
-                        <div style={{ fontWeight: 700 }}>{student.name}</div>
-                        <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                          {student.email || 'No email'}
-                        </div>
-                        {student.message && (
-                          <div
-                            style={{
-                              fontSize: '0.78rem',
-                              color: '#fdba74',
-                              marginTop: '4px',
-                              maxWidth: '240px',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                            }}
-                            title={student.message}
-                          >
-                            Note: {student.message}
-                          </div>
-                        )}
-                      </td>
-                      <td className="mono" style={{ fontSize: '0.86rem' }}>
-                        {student.rollNumber || '—'}
-                      </td>
-                      <td>
-                        {student.marks && student.marks.length > 0 ? (
-                          <div className="marks-pills">
-                            {student.marks.map((m, idx) => (
-                              <span className="mark-pill mono" key={idx}>
-                                {m.subject}: {m.score}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span style={{ color: 'var(--text-muted)', fontSize: '0.84rem' }}>
-                            No marks
-                          </span>
-                        )}
-                      </td>
-                      <td className="mono" style={{ fontWeight: 700, color: '#5eead4' }}>
-                        {Number(student.avgMarks ?? 0).toFixed(1)}
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className={`badge ${student.isActive ? 'badge-success' : 'badge-muted'}`}
-                          style={{ cursor: 'pointer' }}
-                          onClick={() => handleToggleActive(student)}
-                          title="Click to toggle active status (PATCH)"
-                        >
-                          {student.isActive ? 'Active' : 'Inactive'}
-                        </button>
-                      </td>
-                      <td>
-                        <div className="row-actions">
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            onClick={() =>
-                              setModalState({ isOpen: true, mode: 'edit', student })
-                            }
-                          >
-                            Edit
-                          </button>
-                          {isAdmin && (
-                            <button
-                              type="button"
-                              className="btn btn-danger btn-sm"
-                              onClick={() => setConfirmDelete(student)}
-                            >
-                              Delete
-                            </button>
-                          )}
-                        </div>
-                      </td>
+              <Badge tone="primary"><GraduationCap size={13} /> Records</Badge>
+            </div>
+
+            <div className="toolbar">
+              <div className="toolbar-filters">
+                <div className="input-wrap search-box">
+                  <Search size={17} className="input-leading" aria-hidden="true" />
+                  <input
+                    type="search"
+                    className="form-input"
+                    placeholder="Search by student name…"
+                    value={searchInput}
+                    onChange={(event) => setSearchInput(event.target.value)}
+                    aria-label="Search students by name"
+                  />
+                </div>
+                <div className="input-wrap">
+                  <SlidersHorizontal size={16} className="input-leading" aria-hidden="true" />
+                  <select
+                    className="form-select"
+                    value={sort}
+                    onChange={(event) => { setSort(event.target.value); setPage(1); }}
+                    aria-label="Sort students"
+                  >
+                    <option value="-enrolledAt">Newest enrolled</option>
+                    <option value="name">Name (A–Z)</option>
+                    <option value="-name">Name (Z–A)</option>
+                    <option value="-marks">Marks (high to low)</option>
+                    <option value="marks">Marks (low to high)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {error && <div className="alert alert-error" role="alert" style={{ margin: '0 20px 15px' }}>{error}</div>}
+            <div className="table-wrap">
+              {loading ? (
+                <StudentSkeleton />
+              ) : students.length === 0 ? (
+                <div className="empty-state">
+                  <span className="empty-icon"><GraduationCap size={25} /></span>
+                  <h3>No students found</h3>
+                  <p>{debouncedSearch ? 'Try another name or clear your search to see more records.' : 'Add your first student to begin building your records.'}</p>
+                  {!debouncedSearch && <Button size="sm" className="empty-action" onClick={() => setModalState({ isOpen: true, mode: 'add', student: null })}><Plus size={15} /> Add a student</Button>}
+                </div>
+              ) : (
+                <table className="students-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Student</th>
+                      <th scope="col">Roll number</th>
+                      <th scope="col">Subject marks</th>
+                      <th scope="col">Average</th>
+                      <th scope="col">Status</th>
+                      <th scope="col"><span className="sr-only">Actions</span></th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-
-          <div className="pagination-bar">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <span style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-                Rows per page:
-              </span>
-              <select
-                className="form-select"
-                style={{ width: 'auto', padding: '6px 10px' }}
-                value={limit}
-                onChange={(e) => {
-                  setLimit(Number(e.target.value));
-                  setPage(1);
-                }}
-                aria-label="Rows per page"
-              >
-                <option value={5}>5</option>
-                <option value={10}>10</option>
-                <option value={20}>20</option>
-              </select>
-              <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-                Page {page} of {totalPages}
-              </span>
+                  </thead>
+                  <tbody>
+                    {students.map((student) => {
+                      const average = Math.max(0, Math.min(100, Number(student.avgMarks) || 0));
+                      return (
+                        <tr key={student._id}>
+                          <td>
+                            <div className="student-cell">
+                              <span className="student-avatar" aria-hidden="true">{initials(student.name)}</span>
+                              <span>
+                                <span className="student-name">{student.name}</span>
+                                <span className="student-email">{student.email || 'No email provided'}</span>
+                                {student.message && <span className="student-note" title={student.message}>{student.message}</span>}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="mono">{student.rollNumber || '—'}</td>
+                          <td>
+                            {student.marks?.length ? (
+                              <div className="marks-pills">
+                                {student.marks.map((mark, index) => <span className="mark-pill" key={`${mark.subject}-${index}`}>{mark.subject}: {mark.score}</span>)}
+                              </div>
+                            ) : <span className="form-hint">No marks added</span>}
+                          </td>
+                          <td className="average-cell">
+                            <span className="average-value"><span>{average.toFixed(1)}%</span></span>
+                            <span className="progress-track" aria-label={`Average marks ${average.toFixed(1)} percent`}><span className="progress-fill" style={{ display: 'block', width: `${average}%` }} /></span>
+                          </td>
+                          <td><Badge tone={student.isActive ? 'success' : 'muted'}>{student.isActive ? 'Active' : 'Inactive'}</Badge></td>
+                          <td>
+                            <div className="row-actions">
+                              <button type="button" className="icon-button" onClick={() => setModalState({ isOpen: true, mode: 'edit', student })} aria-label={`Edit ${student.name}`} title="Edit student">
+                                <SquarePen size={16} />
+                              </button>
+                              <button type="button" className="icon-button" onClick={() => handleToggleActive(student)} aria-label={`Mark ${student.name} ${student.isActive ? 'inactive' : 'active'}`} title={`Mark ${student.isActive ? 'inactive' : 'active'}`}>
+                                <Power size={16} />
+                              </button>
+                              {isAdmin && (
+                                <button type="button" className="icon-button danger" onClick={() => setConfirmDelete(student)} aria-label={`Delete ${student.name}`} title="Delete student">
+                                  <Trash2 size={16} />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
             </div>
 
-            <div className="page-buttons">
-              <button
-                type="button"
-                className="page-btn"
-                disabled={page <= 1 || loading}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                Prev
-              </button>
-              {pageNumbers.map((num) => (
-                <button
-                  type="button"
-                  key={num}
-                  className={`page-btn ${num === page ? 'active' : ''}`}
-                  disabled={loading}
-                  onClick={() => setPage(num)}
+            <footer className="table-footer">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <label className="pagination-info" htmlFor="rows-per-page">Rows per page</label>
+                <select
+                  id="rows-per-page"
+                  className="form-select"
+                  style={{ width: 75, minHeight: 34, padding: '5px 8px', fontSize: '.78rem' }}
+                  value={limit}
+                  onChange={(event) => { setLimit(Number(event.target.value)); setPage(1); }}
+                  aria-label="Rows per page"
                 >
-                  {num}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="page-btn"
-                disabled={page >= totalPages || loading}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              >
-                Next
-              </button>
-            </div>
-          </div>
+                  <option value={5}>5</option><option value={10}>10</option><option value={20}>20</option>
+                </select>
+                <span className="pagination-info">Page {page} of {totalPages}</span>
+              </div>
+              <div className="pagination-controls" aria-label="Pagination">
+                <button type="button" className="page-btn" aria-label="Previous page" disabled={page <= 1 || loading} onClick={() => setPage((current) => Math.max(1, current - 1))}><ChevronLeft size={17} /></button>
+                {pageNumbers.map((number) => (
+                  <button type="button" key={number} className={`page-btn${number === page ? ' active' : ''}`} aria-label={`Page ${number}`} aria-current={number === page ? 'page' : undefined} disabled={loading} onClick={() => setPage(number)}>{number}</button>
+                ))}
+                <button type="button" className="page-btn" aria-label="Next page" disabled={page >= totalPages || loading} onClick={() => setPage((current) => Math.min(totalPages, current + 1))}><ChevronRight size={17} /></button>
+              </div>
+            </footer>
+          </section>
         </div>
       </main>
 
-      <StudentModal
-        isOpen={modalState.isOpen}
-        mode={modalState.mode}
-        student={modalState.student}
-        onClose={() => setModalState({ isOpen: false, mode: 'add', student: null })}
-        onSave={handleSaveStudent}
-      />
+      <StudentModal isOpen={modalState.isOpen} mode={modalState.mode} student={modalState.student} onClose={closeModal} onSave={handleSaveStudent} />
 
       {confirmDelete && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-card" style={{ maxWidth: '440px' }}>
-            <h2 style={{ margin: '0 0 10px' }}>Confirm Delete</h2>
-            <p style={{ margin: '0 0 20px', color: 'var(--text-secondary)' }}>
-              Are you sure you want to permanently remove{' '}
-              <strong style={{ color: 'var(--text-primary)' }}>{confirmDelete.name}</strong>?
-              This action cannot be undone.
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => setConfirmDelete(null)}
-                disabled={deleting}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleDeleteConfirmed}
-                disabled={deleting}
-              >
-                {deleting ? 'Deleting...' : 'Delete Student'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {toast && (
-        <div
-          className={`toast ${toast.type === 'error' ? 'toast-error' : 'toast-success'}`}
-          role="status"
+        <Modal
+          compact
+          title="Delete student?"
+          description="This action cannot be undone."
+          onClose={() => !deleting && setConfirmDelete(null)}
+          labelledBy="delete-dialog-title"
         >
-          {toast.text}
-        </div>
+          <p style={{ margin: '0 0 20px', color: 'var(--text-secondary)', fontSize: '.88rem' }}>
+            Permanently remove <strong style={{ color: 'var(--text)' }}>{confirmDelete.name}</strong> from the student records?
+          </p>
+          <div className="modal-actions">
+            <Button variant="outline" onClick={() => setConfirmDelete(null)} disabled={deleting}>Cancel</Button>
+            <Button variant="danger" onClick={handleDeleteConfirmed} disabled={deleting}>
+              {deleting ? <><span className="spinner" /> Deleting…</> : <><Trash2 size={16} /> Delete student</>}
+            </Button>
+          </div>
+        </Modal>
       )}
-    </>
+      {toast && <Toast type={toast.type}>{toast.text}</Toast>}
+    </div>
   );
+}
+
+function UserRoundCheckIcon() {
+  return <ShieldCheck size={18} />;
 }

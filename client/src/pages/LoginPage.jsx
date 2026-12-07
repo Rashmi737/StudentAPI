@@ -1,42 +1,50 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import {
+  ArrowLeft, ArrowRight, Eye, EyeOff, KeyRound, LockKeyhole,
+  ShieldCheck, Sparkles, UserRound, UsersRound,
+} from 'lucide-react';
 import { loginUser, registerUser } from '../api/studentService';
+import { Badge, Button, ThemeToggle } from '../components/UI';
 
 const DEMO_ACCOUNTS = [
   {
     key: 'admin',
-    title: 'Admin Account',
+    title: 'Administrator',
     badge: 'ADMIN',
-    badgeClass: 'badge-orange',
+    badgeClass: 'orange',
+    icon: ShieldCheck,
     email: 'admin@demo.com',
     password: 'Admin@123',
-    description: 'Full access: view, create, edit, toggle active, and delete records.',
-    buttonLabel: 'Login as Admin',
+    description: 'Full access to manage and maintain every student record.',
+    buttonLabel: 'Continue as Admin',
   },
   {
     key: 'staff',
-    title: 'Staff Account',
+    title: 'Staff member',
     badge: 'STAFF',
-    badgeClass: 'badge-teal',
+    badgeClass: 'teal',
+    icon: UsersRound,
     email: 'staff@demo.com',
     password: 'Staff@123',
-    description: 'Standard access: view, create, edit, and toggle active (403 on delete).',
-    buttonLabel: 'Login as Staff',
+    description: 'Manage records and keep student information up to date.',
+    buttonLabel: 'Continue as Staff',
   },
 ];
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  const [mode, setMode] = useState('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [demoLoadingKey, setDemoLoadingKey] = useState('');
   const [error, setError] = useState('');
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
     setError('');
     setLoading(true);
     try {
@@ -77,170 +85,139 @@ export default function LoginPage() {
     <>
       <header className="navbar">
         <div className="container navbar-inner">
-          <Link to="/" className="brand">
-            <span className="brand-mark">SM</span>
-            <span>
-              Student Management System
-              <span className="brand-sub">Authentication &amp; Role Access</span>
-            </span>
+          <Link to="/" className="brand" aria-label="Back to Student Management System home">
+            <span className="brand-mark" aria-hidden="true"><UsersRound size={20} /></span>
+            <span className="brand-copy">Student Management System<span className="brand-sub">Your secure records workspace</span></span>
           </Link>
-
-          <nav className="nav-actions">
-            <Link to="/" className="btn btn-outline btn-sm">
-              ← Back to Home
-            </Link>
+          <nav className="nav-actions" aria-label="Login navigation">
+            <Link to="/" className="btn btn-outline btn-sm"><ArrowLeft size={15} /> <span className="back-label">Back to home</span></Link>
+            <ThemeToggle />
           </nav>
         </div>
       </header>
 
       <main className="login-shell">
-        <div className="container login-grid">
-          <section className="card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', gap: '10px', flexWrap: 'wrap' }}>
-              <h1 style={{ margin: 0, fontSize: '1.5rem' }}>
-                {mode === 'login' ? 'Sign In' : 'Create Staff Account'}
-              </h1>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => {
-                  setMode((m) => (m === 'login' ? 'register' : 'login'));
-                  setError('');
-                }}
-              >
-                {mode === 'login' ? 'Need an account? Register' : 'Have an account? Sign In'}
-              </button>
-            </div>
-
-            {error && (
-              <div className="alert alert-error" role="alert">
-                {error}
+        <div className="container">
+          <div className="login-layout">
+            <section className="login-brand-panel">
+              <div className="login-brand-content">
+                <Link to="/" className="brand" aria-label="Student Management System">
+                  <span className="brand-mark" aria-hidden="true"><UsersRound size={20} /></span>
+                  <span className="brand-copy">Student Management System<span className="brand-sub">Secure · Simple · Student-first</span></span>
+                </Link>
+                <h1 className="login-brand-title">Good records make room for great outcomes.</h1>
+                <p className="login-brand-description">Sign in to a calmer, clearer way to manage your students and stay on top of every detail.</p>
+                <ul className="login-benefits">
+                  <li><ShieldCheck size={18} /> Secure, role-based access</li>
+                  <li><Sparkles size={18} /> Fast search and useful insights</li>
+                  <li><LockKeyhole size={18} /> Protected sessions with token refresh</li>
+                </ul>
               </div>
-            )}
+              <div className="login-brand-footer">A smarter workspace for your academic community.</div>
+            </section>
 
-            <form onSubmit={handleSubmit}>
-              {mode === 'register' && (
-                <div className="form-group">
-                  <label className="form-label" htmlFor="auth-name">
-                    Full Name
-                  </label>
-                  <input
-                    id="auth-name"
-                    className="form-input"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Enter full name"
-                    required
-                    minLength={2}
-                  />
-                </div>
-              )}
+            <section className="login-right" aria-label="Sign in">
+              <div className="login-forms">
+                <Badge tone="primary"><KeyRound size={13} /> Secure account access</Badge>
+                <h2 className="login-heading" style={{ marginTop: 13 }}>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
+                <p className="login-subheading">{mode === 'login' ? 'Sign in to continue to your dashboard.' : 'Register a staff account to access student records.'}</p>
 
-              <div className="form-group">
-                <label className="form-label" htmlFor="auth-email">
-                  Email Address
-                </label>
-                <input
-                  id="auth-email"
-                  type="email"
-                  className="form-input"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@demo.com"
-                  required
-                />
-              </div>
+                {error && <div className="alert alert-error" role="alert">{error}</div>}
 
-              <div className="form-group">
-                <label className="form-label" htmlFor="auth-password">
-                  Password {mode === 'register' && '(min 8 characters)'}
-                </label>
-                <input
-                  id="auth-password"
-                  type="password"
-                  className="form-input"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter password"
-                  required
-                  minLength={mode === 'register' ? 8 : 1}
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="btn btn-primary"
-                style={{ width: '100%' }}
-                disabled={loading || Boolean(demoLoadingKey)}
-              >
-                {loading
-                  ? 'Authenticating...'
-                  : mode === 'login'
-                    ? 'Sign In to Dashboard'
-                    : 'Register Staff Account'}
-              </button>
-            </form>
-          </section>
-
-          <section className="card">
-            <div className="demo-panel-header">
-              <div>
-                <span className="badge badge-teal" style={{ marginBottom: '8px' }}>
-                  Instant Access
-                </span>
-                <h2 style={{ margin: 0, fontSize: '1.3rem' }}>DEMO LOGINS</h2>
-              </div>
-            </div>
-            <p style={{ margin: '0 0 18px', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-              Test both RBAC roles immediately with one click, or click &ldquo;Fill Form&rdquo; to
-              inspect the credentials before signing in.
-            </p>
-
-            <div className="demo-cards">
-              {DEMO_ACCOUNTS.map((acct) => (
-                <div className="demo-card" key={acct.key}>
-                  <div className="demo-card-top">
-                    <strong style={{ fontSize: '1.02rem' }}>{acct.title}</strong>
-                    <span className={`badge ${acct.badgeClass}`}>{acct.badge}</span>
-                  </div>
-
-                  <p style={{ margin: '0 0 12px', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                    {acct.description}
-                  </p>
-
-                  <div className="demo-creds mono">
-                    <div>
-                      <span style={{ color: 'var(--text-muted)' }}>Email: </span>
-                      <span>{acct.email}</span>
+                <form onSubmit={handleSubmit}>
+                  {mode === 'register' && (
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="auth-name">Full name</label>
+                      <div className="input-wrap">
+                        <UserRound size={17} className="input-leading" aria-hidden="true" />
+                        <input id="auth-name" className="form-input" value={name} onChange={(event) => setName(event.target.value)} placeholder="Enter your full name" required minLength={2} autoComplete="name" />
+                      </div>
                     </div>
-                    <div>
-                      <span style={{ color: 'var(--text-muted)' }}>Password: </span>
-                      <span>{acct.password}</span>
+                  )}
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="auth-email">Email address</label>
+                    <div className="input-wrap">
+                      <span className="input-leading" aria-hidden="true">@</span>
+                      <input id="auth-email" type="email" className="form-input" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@school.edu" required autoComplete="email" />
                     </div>
                   </div>
-
-                  <div className="demo-actions">
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${acct.key === 'admin' ? 'btn-accent' : 'btn-primary'}`}
-                      onClick={() => handleOneClickDemo(acct)}
-                      disabled={loading || Boolean(demoLoadingKey)}
-                    >
-                      {demoLoadingKey === acct.key ? 'Logging in...' : acct.buttonLabel}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => handleFillForm(acct)}
-                      disabled={loading || Boolean(demoLoadingKey)}
-                    >
-                      Fill Form
-                    </button>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="auth-password">Password</label>
+                    <div className="input-wrap has-trailing">
+                      <LockKeyhole size={16} className="input-leading" aria-hidden="true" />
+                      <input
+                        id="auth-password"
+                        type={showPassword ? 'text' : 'password'}
+                        className="form-input"
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        placeholder="Enter your password"
+                        required
+                        minLength={mode === 'register' ? 8 : 1}
+                        autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                      />
+                      <span className="input-trailing">
+                        <button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>
+                          {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                        </button>
+                      </span>
+                    </div>
+                    {mode === 'register' && <span className="form-hint">Use at least 8 characters.</span>}
                   </div>
+                  <Button type="submit" className="w-full" disabled={loading || Boolean(demoLoadingKey)}>
+                    {loading ? <><span className="spinner" /> Working…</> : <>{mode === 'login' ? 'Sign in to dashboard' : 'Create staff account'} <ArrowRight size={16} /></>}
+                  </Button>
+                </form>
+
+                <button
+                  type="button"
+                  className="btn btn-ghost w-full"
+                  style={{ marginTop: 8 }}
+                  onClick={() => { setMode((current) => current === 'login' ? 'register' : 'login'); setError(''); }}
+                >
+                  {mode === 'login' ? 'Need an account? Register' : 'Already registered? Sign in'}
+                </button>
+
+                <div className="login-divider">or try a demo account</div>
+                <div className="demo-heading">
+                  <h2>DEMO LOGINS</h2>
+                  <span className="form-hint">One-click access</span>
                 </div>
-              ))}
-            </div>
-          </section>
+                <div className="demo-cards">
+                  {DEMO_ACCOUNTS.map((account) => {
+                    const Icon = account.icon;
+                    return (
+                      <article className="demo-card" key={account.key}>
+                        <div className="demo-card-top">
+                          <div className="demo-card-title"><Icon size={17} color="var(--primary)" /> {account.title}</div>
+                          <Badge tone={account.badgeClass}>{account.badge}</Badge>
+                        </div>
+                        <div className="demo-credentials">
+                          <div>Email: <span>{account.email}</span></div>
+                          <div>Password: <span>{account.password}</span></div>
+                        </div>
+                        <p className="form-hint" style={{ margin: '0 0 11px' }}>{account.description}</p>
+                        <div className="demo-actions">
+                          <Button
+                            type="button"
+                            variant={account.key === 'admin' ? 'primary' : 'outline'}
+                            size="sm"
+                            onClick={() => handleOneClickDemo(account)}
+                            disabled={loading || Boolean(demoLoadingKey)}
+                          >
+                            {demoLoadingKey === account.key ? <><span className="spinner" /> Signing in…</> : account.buttonLabel}
+                          </Button>
+                          <Button type="button" variant="ghost" size="sm" onClick={() => handleFillForm(account)} disabled={loading || Boolean(demoLoadingKey)}>
+                            Fill form
+                          </Button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+          </div>
         </div>
       </main>
     </>
